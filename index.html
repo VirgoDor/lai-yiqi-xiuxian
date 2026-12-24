@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F4EFE3">
+  <title>来一起修仙</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="stage-shell">
+    <main id="app" aria-label="来一起修仙">
+      <!-- 顶部灵枢栏（右上预留微信/抖音小游戏胶囊安全区 >=110px） -->
+      <header class="topbar" id="topbar">
+        <div class="topbar-main">
+          <div class="realm-badge" id="hud-realm">练气初期</div>
+          <div class="qi-wrap">
+            <div class="qi-row">
+              <span id="hud-name" class="dao-name">问道散修</span>
+              <span id="hud-qi-text" class="qi-num">0 / 100</span>
+            </div>
+            <div class="qi-bar" role="progressbar" aria-label="修为进度"><span id="hud-qi-fill"></span></div>
+          </div>
+        </div>
+        <div class="topbar-sub">
+          <div class="res-pills">
+            <span class="pill" id="hud-stones">灵石 88</span>
+            <span class="pill" id="hud-spirit">神识 40/40</span>
+            <span class="pill" id="hud-ore">灵矿 6</span>
+          </div>
+          <div class="util-pills">
+            <button type="button" class="mini-btn" id="btn-speed" data-action="cycle_speed" aria-label="切换岁月加速">1x速</button>
+            <button type="button" class="mini-btn" id="btn-sound" data-action="toggle_sound" aria-label="静音切换">琴音</button>
+          </div>
+        </div>
+      </header>
+
+      <!-- 动态水墨宣纸画布区（实时呈现主角4部位换装、飞剑特效、斗法、渡劫与药园） -->
+      <section class="canvas-stage" id="canvas-stage">
+        <canvas id="scene" aria-label="水墨修仙画卷，点击可调息聚灵"></canvas>
+        <div class="scene-tag" id="scene-tag">青云洞府</div>
+        <div class="canvas-overlay-btns" id="canvas-overlay-btns" hidden>
+          <button type="button" class="float-seal" id="btn-test-sword" data-action="test_sword">试剑特效</button>
+        </div>
+        <div class="duel-controls" id="duel-controls" hidden>
+          <button type="button" class="mini-btn" id="btn-duel-speed" data-action="duel_speed">1x战速</button>
+          <button type="button" class="mini-btn danger" id="btn-duel-skip" data-action="duel_skip">跳过</button>
+        </div>
+      </section>
+
+      <!-- 首屏：清雅水墨男女创角页 -->
+      <section id="title-screen" class="scroll-panel title-panel" aria-label="创建修仙角色">
+        <div class="title-header">
+          <span class="seal-mark">问道</span>
+          <div class="title-words">
+            <h1>来一起修仙</h1>
+            <p>一纸水墨山河 · 打坐炼丹 · 换装御剑 · 双修护法</p>
+          </div>
+        </div>
+
+        <div class="create-card">
+          <div class="field-row">
+            <label for="input-name">道号</label>
+            <div class="name-input-wrap">
+              <input id="input-name" type="text" maxlength="8" value="林清渊" placeholder="输入道号">
+              <button type="button" class="ink-btn small" id="btn-rand-name" data-action="random_name">随机</button>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <span class="field-label">道体</span>
+            <div class="seg-group" id="gender-group">
+              <button type="button" class="seg-btn active" data-gender="male">男修 · 束冠长袍</button>
+              <button type="button" class="seg-btn" data-gender="female">女修 · 云鬓广袖</button>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <span class="field-label">灵根</span>
+            <div class="elem-grid" id="element-group"></div>
+            <p class="elem-hint" id="element-hint">庚金剑灵根：剑意锋锐，高暴击破甲（金克木）</p>
+          </div>
+        </div>
+
+        <div class="title-actions">
+          <button type="button" id="start" class="vermilion-btn" data-action="start">踏入仙途</button>
+          <button type="button" id="btn-continue" class="ink-btn" data-action="continue" hidden>再续前缘（读取存档）</button>
+        </div>
+      </section>
+
+      <!-- 主游戏区：卷轴操作面板（5大Tab动态渲染） -->
+      <section id="play-panel" class="scroll-panel" hidden></section>
+
+      <!-- 底部5大水墨印章导航 -->
+      <nav id="tab-bar" class="tab-bar" aria-label="主导航" hidden>
+        <button type="button" class="tab-btn active" data-tab="cave"><span class="tab-seal">府</span><small>洞府</small></button>
+        <button type="button" class="tab-btn" data-tab="explore"><span class="tab-seal">历</span><small>历练</small></button>
+        <button type="button" class="tab-btn" data-tab="craft"><span class="tab-seal">器</span><small>丹器</small></button>
+        <button type="button" class="tab-btn" data-tab="duel"><span class="tab-seal">战</span><small>斗法</small></button>
+        <button type="button" class="tab-btn" data-tab="bond"><span class="tab-seal">缘</span><small>仙缘</small></button>
+      </nav>
+
+      <!-- 轻量提示条 -->
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+      <!-- 奇遇 / 渡劫结果 / 离线收益弹窗 -->
+      <div id="modal" class="modal-veil" role="dialog" aria-modal="true" hidden>
+        <div class="modal-scroll" id="modal-body"></div>
+      </div>
+    </main>
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
