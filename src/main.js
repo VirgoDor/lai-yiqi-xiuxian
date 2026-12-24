@@ -1,7 +1,8 @@
-// 《来一起修仙》主入口：界面驱动、画布演出、音效联动、SDK 与 window.__omGame 自动化验收钩子
+// 《来一起修仙》重制版主入口：全屏水墨画境、环绕式6件套换装台、五声音阶音效与自动化自检
 
 import { InkAudio } from './audio.js';
 import {
+  ACTIVE_SKILLS,
   ELEMENT_LIST,
   ELEMENTS,
   EQUIP_SLOTS,
@@ -43,7 +44,8 @@ import { createGameService } from './services/gameService.js';
 const service = createGameService();
 const audio = new InkAudio();
 const canvas = document.getElementById('scene');
-const renderer = new InkRenderer(canvas);
+const scenicEl = document.getElementById('scenic-window');
+const renderer = new InkRenderer(canvas, scenicEl);
 
 const ui = {
   hudRealm: document.getElementById('hud-realm'),
@@ -55,7 +57,12 @@ const ui = {
   hudOre: document.getElementById('hud-ore'),
   btnSpeed: document.getElementById('btn-speed'),
   btnSound: document.getElementById('btn-sound'),
+  scenicWindow: scenicEl,
   sceneTag: document.getElementById('scene-tag'),
+  flankStage: document.getElementById('flank-gear-stage'),
+  flankLeft: document.getElementById('flank-left'),
+  flankRight: document.getElementById('flank-right'),
+  scenicCaption: document.getElementById('scenic-caption'),
   canvasOverlayBtns: document.getElementById('canvas-overlay-btns'),
   duelControls: document.getElementById('duel-controls'),
   btnDuelSpeed: document.getElementById('btn-duel-speed'),
@@ -127,8 +134,36 @@ function buildCreationElementButtons() {
   ui.elementHint.textContent = `${cur.title}：${cur.desc}（${cur.name}克${counterName}）`;
 }
 
+function renderFlankGearSlots() {
+  const st = service.getStateSnapshot();
+  const makeSlot = (slotId) => {
+    const meta = EQUIP_SLOTS.find((s) => s.id === slotId);
+    const inst = st.equipment[slotId];
+    const tpl = inst ? EQUIPMENT_BY_ID[inst.templateId] : null;
+    const g = inst ? GRADES[inst.grade] : GRADES.common;
+    const sub = slotId === 'sword' && tpl ? tpl.vfxName : (meta.visible ? `${meta.name} · 外观` : meta.name);
+    return `
+      <div class="gear-medallion${meta.visible ? ' visible-slot' : ''}" style="border-color:${g.color}66">
+        <span class="gear-glyph" style="color:${g.color};border-color:${g.color}55">${meta.icon}</span>
+        <div class="gear-txt">
+          <strong style="color:${g.color}">${inst ? inst.name : '未戴'}</strong>
+          <small>${sub}</small>
+        </div>
+      </div>
+    `;
+  };
+  ui.flankLeft.innerHTML = ['crown', 'robe', 'boots'].map(makeSlot).join('');
+  ui.flankRight.innerHTML = ['sword', 'jade', 'seal'].map(makeSlot).join('');
+}
+
 function syncSceneMode() {
   const st = service.getStateSnapshot();
+  const stats = computePlayerStats(st);
+  const dual = st.dualCultivation && st.dualCultivation.endsAt > Date.now() ? st.dualCultivation : null;
+
+  ui.flankStage.hidden = true;
+  ui.scenicCaption.hidden = true;
+
   if (appState.phase === 'ready') {
     renderer.setScene('title');
     ui.sceneTag.textContent = '初入仙途';
@@ -144,15 +179,22 @@ function syncSceneMode() {
     return;
   }
   ui.duelControls.hidden = true;
+
   if (appState.tab === 'cave') {
     renderer.setScene('cave');
     ui.sceneTag.textContent = '青云洞府';
     ui.canvasOverlayBtns.hidden = false;
+    ui.scenicCaption.hidden = false;
+    ui.scenicCaption.textContent = dual
+      ? `与【${dual.daoistName}】太极双修中 · 修为 +${dual.bonusPct}%`
+      : `聚灵阵 ${st.arrayLevel} 重 · +${stats.qiPerSec} 修为/秒`;
   } else if (appState.tab === 'explore') {
     const z = EXPLORE_ZONES.find((x) => x.id === st.selectedZoneId) || EXPLORE_ZONES[0];
     renderer.setScene('explore', z.theme);
     ui.sceneTag.textContent = z.name;
     ui.canvasOverlayBtns.hidden = true;
+    ui.scenicCaption.hidden = false;
+    ui.scenicCaption.textContent = `${z.name} · ${z.desc}`;
   } else if (appState.tab === 'craft') {
     if (appState.craftSub === 'garden') {
       renderer.setScene('garden');
@@ -164,17 +206,28 @@ function syncSceneMode() {
       ui.canvasOverlayBtns.hidden = true;
     } else {
       renderer.setScene('forge');
-      ui.sceneTag.textContent = '炼器换装';
+      ui.sceneTag.textContent = '剑台换装';
+      ui.flankStage.hidden = false;
+      renderFlankGearSlots();
       ui.canvasOverlayBtns.hidden = false;
+      ui.scenicCaption.hidden = false;
+      const sw = service.getEquippedWeaponMeta();
+      ui.scenicCaption.textContent = `当前飞剑：${sw.name} · ${sw.vfxName}`;
     }
   } else if (appState.tab === 'duel') {
     renderer.setScene('cave');
     ui.sceneTag.textContent = '江湖论道';
     ui.canvasOverlayBtns.hidden = false;
+    ui.scenicCaption.hidden = false;
+    ui.scenicCaption.textContent = `当前战力 ${stats.power} · 五行克制增伤 +20%`;
   } else {
-    renderer.setScene('cave');
+    renderer.setScene('bond');
     ui.sceneTag.textContent = '仙缘洞天';
     ui.canvasOverlayBtns.hidden = true;
+    ui.scenicCaption.hidden = false;
+    ui.scenicCaption.textContent = dual
+      ? `月夜双修 · 道侣【${dual.daoistName}】同运太极`
+      : `洞府护法 ${st.guardians.length}/${REALMS[st.realmIdx].maxGuardians} · 寻道侣共修长生`;
   }
 }
 
@@ -188,9 +241,9 @@ function updateTopbar() {
   ui.hudName.textContent = st.created ? `${st.name} · ${ELEMENTS[st.element].name}灵根` : '待择仙名';
   ui.hudQiText.textContent = `${Math.floor(st.qi)} / ${info.qiReq}`;
   ui.hudQiFill.style.width = `${pct}%`;
-  ui.hudStones.textContent = `灵石 ${Math.floor(st.spiritStones)}`;
-  ui.hudSpirit.textContent = `神识 ${st.spirit}/${stats.maxSpirit}`;
-  ui.hudOre.textContent = `灵矿 ${st.ore}`;
+  ui.hudStones.innerHTML = `<i>石</i><b>${Math.floor(st.spiritStones)}</b>`;
+  ui.hudSpirit.innerHTML = `<i>神</i><b>${st.spirit}/${stats.maxSpirit}</b>`;
+  ui.hudOre.innerHTML = `<i>矿</i><b>${st.ore}</b>`;
   ui.btnSpeed.textContent = `${st.speed}x速`;
   ui.btnSpeed.classList.toggle('active', st.speed > 1);
   ui.btnSound.textContent = audio.muted ? '静音' : '琴音';
@@ -211,7 +264,6 @@ function renderPlayPanel() {
     const chance = Math.round(getTribulationChance(st) * 100);
     const readyBreak = st.qi >= info.qiReq && !info.isMax;
     const arrayCost = Math.round(45 * Math.pow(1.65, st.arrayLevel - 1));
-    const dual = st.dualCultivation && st.dualCultivation.endsAt > Date.now() ? st.dualCultivation : null;
     const breakLabel = info.isMax
       ? '已登真仙'
       : (info.isMajorBreak && info.realm.bolts > 0)
@@ -219,15 +271,16 @@ function renderPlayPanel() {
         : '冲关破境';
 
     ui.playPanel.innerHTML = `
-      <div class="card">
-        <div class="card-title">
-          <span>洞府吐纳 · 战力 ${stats.power}</span>
-          <span class="card-sub">+${stats.qiPerSec}/秒 · 离线蓄灵8h</span>
+      <div class="drawer-ornament"><span></span><i>洞 府 吐 纳</i><span></span></div>
+      <div class="scroll-card">
+        <div class="card-head">
+          <span class="card-title">战力 ${stats.power}</span>
+          <span class="card-sub">离线蓄灵上限 8 小时</span>
         </div>
-        <div class="stat-grid">
+        <div class="stat-strip">
           <div class="stat-box"><small>气血 / 防御</small><strong>${stats.maxHp} / ${stats.def}</strong></div>
           <div class="stat-box"><small>攻击 / 暴击</small><strong>${stats.atk} / ${Math.round(stats.crit * 100)}%</strong></div>
-          <div class="stat-box"><small>聚灵阵</small><strong>${st.arrayLevel} 重</strong></div>
+          <div class="stat-box"><small>破境丹 / 保底</small><strong>+${Math.round((st.tribulationPillBuff || 0) * 100)}% / +${Math.round((st.tribulationPity || 0) * 100)}%</strong></div>
         </div>
         <div class="btn-grid-2">
           <button type="button" class="jade-btn" id="btn-meditate" data-action="meditate">调息聚灵</button>
@@ -235,8 +288,8 @@ function renderPlayPanel() {
         </div>
         <div class="row-card" style="margin-top:8px">
           <div class="row-info">
-            <strong>聚灵阵升级（${st.arrayLevel}→${st.arrayLevel + 1}重）</strong>
-            <p>${dual ? `正在与【${dual.daoistName}】双修（修为+${dual.bonusPct}%，余 ${formatSec((dual.endsAt - Date.now()) / 1000)}）` : `当前破境丹加成 +${Math.round((st.tribulationPillBuff || 0) * 100)}%，雷劫保底 +${Math.round((st.tribulationPity || 0) * 100)}%`}</p>
+            <strong>聚灵阵 ${st.arrayLevel} 重 → ${st.arrayLevel + 1} 重</strong>
+            <p>提升洞府打坐与离线吐纳倍率（当前 +${stats.qiPerSec}/秒）</p>
           </div>
           <div class="row-actions">
             ${st.pills.break_pill > 0 && info.isMajorBreak && info.realm.bolts > 0 ? `<button type="button" class="ink-btn small" data-use-pill="break_pill">服破境丹(${st.pills.break_pill})</button>` : ''}
@@ -245,27 +298,28 @@ function renderPlayPanel() {
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-title"><span>修仙日记</span><span class="card-sub">单机存档已就绪</span></div>
-        <div class="log-list">
-          ${st.logs.slice(0, 6).map((l) => `<div>${l.text}</div>`).join('')}
+      <div class="scroll-card">
+        <div class="card-head"><span class="card-title">修仙卷轴日记</span><span class="card-sub">本地自动存档</span></div>
+        <div class="book-log">
+          ${st.logs.slice(0, 5).map((l) => `<div>${l.text}</div>`).join('')}
         </div>
       </div>
     `;
   } else if (appState.tab === 'explore') {
     const adv = st.activeAdventure;
     ui.playPanel.innerHTML = `
+      <div class="drawer-ornament"><span></span><i>神 识 历 练</i><span></span></div>
       ${adv ? `
-        <div class="card" style="border-color:var(--vermilion)">
-          <div class="card-title"><span style="color:var(--vermilion)">奇遇 · ${adv.title}</span><span class="card-sub">抉择</span></div>
-          <p style="margin:0 0 8px;font-size:12.5px;line-height:1.5">${adv.desc}</p>
+        <div class="scroll-card highlight">
+          <div class="card-head"><span class="card-title" style="color:var(--vermilion)">秘境奇遇 · ${adv.title}</span><span class="card-sub">请择道心</span></div>
+          <p style="margin:0 0 8px;font-size:12.5px;line-height:1.55">${adv.desc}</p>
           <div class="list-col">
             ${adv.choices.map((c, idx) => `<button type="button" class="jade-btn small" data-adv-choice="${idx}">${c.label}</button>`).join('')}
           </div>
         </div>
       ` : ''}
-      <div class="card">
-        <div class="card-title"><span>秘境历练</span><span class="card-sub">掉灵草 / 灵矿 / 装备图谱 / 奇遇</span></div>
+      <div class="scroll-card">
+        <div class="card-head"><span class="card-title">山河秘境录</span><span class="card-sub">掉灵草 / 灵矿 / 图谱 / 奇遇</span></div>
         <div class="list-col">
           ${EXPLORE_ZONES.map((z) => {
             const locked = st.realmIdx < z.minRealm;
@@ -273,7 +327,7 @@ function renderPlayPanel() {
             return `
               <div class="row-card">
                 <div class="row-info">
-                  <strong>${z.name} <span class="badge" style="background:var(--jade-soft);color:var(--jade)">${reqName}+</span></strong>
+                  <strong>${z.name} <span class="badge" style="background:var(--jade-soft);color:var(--jade-deep)">${reqName}+</span></strong>
                   <p>${z.desc}（耗神识 ${z.spiritCost}）</p>
                 </div>
                 <div class="row-actions">
@@ -285,9 +339,9 @@ function renderPlayPanel() {
         </div>
       </div>
       ${appState.lastDuelReport ? `
-        <div class="card">
-          <div class="card-title"><span>最近战报</span><span class="card-sub">${appState.lastDuelReport.summary}</span></div>
-          <div class="log-list">${appState.lastDuelReport.lines.slice(-4).map((t) => `<div>${t}</div>`).join('')}</div>
+        <div class="scroll-card">
+          <div class="card-head"><span class="card-title">最近斗法战报</span><span class="card-sub">${appState.lastDuelReport.summary}</span></div>
+          <div class="book-log">${appState.lastDuelReport.lines.slice(-4).map((t) => `<div>${t}</div>`).join('')}</div>
         </div>
       ` : ''}
     `;
@@ -301,23 +355,6 @@ function renderPlayPanel() {
     `;
 
     if (appState.craftSub === 'forge') {
-      const slotsHtml = EQUIP_SLOTS.map((sl) => {
-        const inst = st.equipment[sl.id];
-        const tpl = inst ? EQUIPMENT_BY_ID[inst.templateId] : null;
-        const g = inst ? GRADES[inst.grade] : GRADES.common;
-        const vfxLine = sl.id === 'sword' && tpl ? `普攻：${tpl.vfxName}` : (inst?.affixes?.[0] ? `${inst.affixes[0].label}+${Math.round(inst.affixes[0].value * 100)}%` : '基础护身');
-        return `
-          <div class="slot-item">
-            <div class="slot-head">
-              <span>${sl.name}</span>
-              ${sl.visible ? '<span class="vis-tag">实时外观</span>' : ''}
-            </div>
-            <div class="slot-name" style="color:${g.color}">${inst ? inst.name : '未穿戴'}</div>
-            <div class="slot-meta">${vfxLine}</div>
-          </div>
-        `;
-      }).join('');
-
       const bagHtml = st.bag.length
         ? st.bag.slice(0, 10).map((item) => {
             const tpl = EQUIPMENT_BY_ID[item.templateId];
@@ -337,7 +374,7 @@ function renderPlayPanel() {
               </div>
             `;
           }).join('')
-        : '<div class="card-sub">乾坤袋暂空，可在下方炼器坊锻造新装。</div>';
+        : '<div class="card-sub">乾坤袋暂空，可在下方炼器图谱锻造新装。</div>';
 
       const bpHtml = st.blueprints.map((bid) => {
         const tpl = EQUIPMENT_BY_ID[bid];
@@ -359,9 +396,9 @@ function renderPlayPanel() {
 
       ui.playPanel.innerHTML = `
         ${subTabs}
-        <div class="card">
-          <div class="card-title"><span>当前穿戴（6件套）</span><span class="card-sub">飞剑/道袍/发冠/灵靴实时换装</span></div>
-          <div class="slot-grid">${slotsHtml}</div>
+        <div class="scroll-card gold-frame">
+          <div class="card-head"><span class="card-title">乾坤袋（穿戴即时更新上方外观）</span><span class="card-sub">${st.bag.length} 件</span></div>
+          <div class="list-col">${bagHtml}</div>
           <div class="ext-strip" style="margin-top:8px">
             <span class="ext-chip">本命法宝 · 待启</span>
             <span class="ext-chip">灵兽 · 待启</span>
@@ -370,12 +407,8 @@ function renderPlayPanel() {
             <span class="ext-chip">法则 · 待启</span>
           </div>
         </div>
-        <div class="card">
-          <div class="card-title"><span>乾坤袋（点击穿戴即时换外观）</span><span class="card-sub">${st.bag.length} 件</span></div>
-          <div class="list-col">${bagHtml}</div>
-        </div>
-        <div class="card">
-          <div class="card-title"><span>炼器图谱</span><span class="card-sub">灵矿 ${st.ore}</span></div>
+        <div class="scroll-card">
+          <div class="card-head"><span class="card-title">炼器图谱坊</span><span class="card-sub">灵矿 ${st.ore}</span></div>
           <div class="list-col">${bpHtml}</div>
         </div>
       `;
@@ -384,8 +417,8 @@ function renderPlayPanel() {
       const now = Date.now();
       ui.playPanel.innerHTML = `
         ${subTabs}
-        <div class="card">
-          <div class="card-title"><span>择种播种</span><span class="card-sub">灵草库存：${HERBS.map((h) => `${h.name}${st.herbs[h.id] || 0}`).join(' / ')}</span></div>
+        <div class="scroll-card">
+          <div class="card-head"><span class="card-title">择灵草种子</span><span class="card-sub">${HERBS.map((h) => `${h.name}${st.herbs[h.id] || 0}`).join(' · ')}</span></div>
           <div class="btn-grid-2">
             ${HERBS.map((h) => `
               <button type="button" class="seg-btn${appState.selectedHerb === h.id ? ' active' : ''}" data-select-herb="${h.id}">
@@ -394,8 +427,8 @@ function renderPlayPanel() {
             `).join('')}
           </div>
         </div>
-        <div class="card">
-          <div class="card-title"><span>洞府灵田（已开 ${maxPlots}/6 块）</span><span class="card-sub">随境界解锁更多</span></div>
+        <div class="scroll-card">
+          <div class="card-head"><span class="card-title">洞府青石灵田（${maxPlots}/6 块）</span><span class="card-sub">随境界自动拓田</span></div>
           <div class="plot-grid">
             ${st.plots.map((p, idx) => {
               const locked = idx >= maxPlots;
@@ -427,8 +460,8 @@ function renderPlayPanel() {
     } else {
       ui.playPanel.innerHTML = `
         ${subTabs}
-        <div class="card">
-          <div class="card-title"><span>丹火炼炉</span><span class="card-sub">有几率丹香双出</span></div>
+        <div class="scroll-card">
+          <div class="card-head"><span class="card-title">古法炼丹炉</span><span class="card-sub">丹香四溢有几率双出</span></div>
           <div class="list-col">
             ${PILL_RECIPES.map((r) => {
               const costText = Object.entries(r.cost.herbs).map(([hid, q]) => `${HERBS_BY_ID[hid].name}×${q}`).join(' + ');
@@ -436,7 +469,7 @@ function renderPlayPanel() {
               return `
                 <div class="row-card">
                   <div class="row-info">
-                    <strong>${r.name} <span class="badge" style="background:var(--jade-soft);color:var(--jade)">存 ${own}</span></strong>
+                    <strong>${r.name} <span class="badge" style="background:var(--jade-soft);color:var(--jade-deep)">存 ${own}</span></strong>
                     <p>${r.desc}<br>消耗：${r.cost.stones} 灵石 + ${costText}</p>
                   </div>
                   <div class="row-actions">
@@ -460,8 +493,8 @@ function renderPlayPanel() {
     if (appState.duelSub === 'arena') {
       ui.playPanel.innerHTML = `
         ${subTabs}
-        <div class="card">
-          <div class="card-title"><span>江湖道友名录</span><span class="card-sub">每次耗神识 ${config.duelCostSpirit} · 击败可收为护法</span></div>
+        <div class="scroll-card">
+          <div class="card-head"><span class="card-title">江湖道友名录</span><span class="card-sub">耗神识 ${config.duelCostSpirit} · 击败收护法</span></div>
           <div class="list-col">
             ${st.daoists.map((d) => {
               const infoD = getRealmInfo(d.realmIdx, d.subRealm);
@@ -470,6 +503,7 @@ function renderPlayPanel() {
               const counterHint = ELEMENTS[st.element].counters === d.element ? ' · 我克彼' : (ELEMENTS[d.element].counters === st.element ? ' · 彼克我' : '');
               return `
                 <div class="row-card">
+                  <span class="row-avatar" style="background:${el.soft};color:${el.color}">${d.name.slice(0, 1)}</span>
                   <div class="row-info">
                     <strong>${d.name} <span class="badge" style="background:${el.soft};color:${el.color}">${el.name}·${infoD.label}</span>${isG ? ' <span class="badge" style="background:var(--vermilion-soft);color:var(--vermilion)">护法中</span>' : ''}</strong>
                     <p>${d.sect} · ${d.personality}${counterHint}</p>
@@ -488,8 +522,8 @@ function renderPlayPanel() {
       const unlocked = getUnlockedSkills(st.realmIdx);
       ui.playPanel.innerHTML = `
         ${subTabs}
-        <div class="card">
-          <div class="card-title"><span>主动法诀（已选 ${st.loadout.actives.length}/3）</span><span class="card-sub">战斗中轮替施展</span></div>
+        <div class="scroll-card">
+          <div class="card-head"><span class="card-title">主动法诀（${st.loadout.actives.length}/3）</span><span class="card-sub">斗法中轮替施展</span></div>
           <div class="list-col">
             ${unlocked.actives.map((s) => {
               const eq = st.loadout.actives.includes(s.id);
@@ -506,8 +540,8 @@ function renderPlayPanel() {
             }).join('')}
           </div>
         </div>
-        <div class="card">
-          <div class="card-title"><span>被动心法（已选 ${st.loadout.passives.length}/2）</span><span class="card-sub">常驻周天加持</span></div>
+        <div class="scroll-card">
+          <div class="card-head"><span class="card-title">被动心法（${st.loadout.passives.length}/2）</span><span class="card-sub">周天常驻加持</span></div>
           <div class="list-col">
             ${unlocked.passives.map((s) => {
               const eq = st.loadout.passives.includes(s.id);
@@ -539,24 +573,28 @@ function renderPlayPanel() {
       const totalQ = st.guardians.reduce((acc, g) => acc + Math.floor(g.pendingQi || 0), 0);
       ui.playPanel.innerHTML = `
         ${subTabs}
-        <div class="card">
-          <div class="card-title">
-            <span>护法供奉（基础奖励：灵石与修为）</span>
+        <div class="scroll-card gold-frame">
+          <div class="card-head">
+            <span class="card-title">护法供奉玉匣</span>
             <button type="button" class="vermilion-btn small" data-action="claim_guardians" ${totalS + totalQ > 0 ? '' : 'disabled'}>一键领取 (${totalS}石/${totalQ}修)</button>
           </div>
           ${st.guardians.length ? `
             <div class="list-col">
-              ${st.guardians.map((g) => `
-                <div class="row-card">
-                  <div class="row-info">
-                    <strong>${g.name} <span class="badge" style="background:var(--jade-soft);color:var(--jade)">${getRealmInfo(g.realmIdx, g.subRealm).label}</span></strong>
-                    <p>待领：灵石 ${Math.floor(g.pendingStones || 0)} · 修为 ${Math.floor(g.pendingQi || 0)} · 余 ${formatSec((g.until - now) / 1000)}</p>
+              ${st.guardians.map((g) => {
+                const el = ELEMENTS[g.element] || ELEMENTS.metal;
+                return `
+                  <div class="row-card">
+                    <span class="row-avatar" style="background:${el.soft};color:${el.color}">${g.name.slice(0, 1)}</span>
+                    <div class="row-info">
+                      <strong>${g.name} <span class="badge" style="background:var(--jade-soft);color:var(--jade-deep)">${getRealmInfo(g.realmIdx, g.subRealm).label}</span></strong>
+                      <p>待领：灵石 ${Math.floor(g.pendingStones || 0)} · 修为 ${Math.floor(g.pendingQi || 0)} · 余 ${formatSec((g.until - now) / 1000)}</p>
+                    </div>
+                    <button type="button" class="ink-btn small" data-release-guardian="${g.daoistId}">释放</button>
                   </div>
-                  <button type="button" class="ink-btn small" data-release-guardian="${g.daoistId}">释放</button>
-                </div>
-              `).join('')}
+                `;
+              }).join('')}
             </div>
-          ` : '<p class="card-sub">尚未收服护法。前往「斗法」页击败任意道友即可收入洞府为你产出灵石与修为！</p>'}
+          ` : '<p class="card-sub">尚未收服护法。前往「斗法」页击败道友即可收入洞府为你产出灵石与修为经验。</p>'}
         </div>
       `;
     } else {
@@ -565,18 +603,20 @@ function renderPlayPanel() {
       ui.playPanel.innerHTML = `
         ${subTabs}
         ${dual ? `
-          <div class="card" style="border-color:var(--vermilion)">
-            <div class="card-title"><span style="color:var(--vermilion)">双修进行中 · ${dual.daoistName}</span><span class="card-sub">余 ${formatSec((dual.endsAt - now) / 1000)}</span></div>
-            <p class="card-sub">挂机修为 +${dual.bonusPct}%，渡劫获道侣护持 +8% 成功率（可在「洞府」画卷共观双修太极阵）。</p>
+          <div class="scroll-card highlight">
+            <div class="card-head"><span class="card-title" style="color:var(--vermilion)">月夜双修 · ${dual.daoistName}</span><span class="card-sub">余 ${formatSec((dual.endsAt - now) / 1000)}</span></div>
+            <p class="card-sub">挂机修为 +${dual.bonusPct}%，渡劫获道侣护持 +8% 成功率。</p>
           </div>
         ` : ''}
-        <div class="card">
-          <div class="card-title"><span>江湖结缘</span><span class="card-sub">好感达 40 即可邀约双修</span></div>
+        <div class="scroll-card">
+          <div class="card-head"><span class="card-title">红尘结缘录</span><span class="card-sub">好感达 40 即可邀约双修</span></div>
           <div class="list-col">
             ${st.daoists.slice(0, 12).map((d) => {
+              const el = ELEMENTS[d.element];
               const canDual = d.affinity >= 40;
               return `
                 <div class="row-card">
+                  <span class="row-avatar" style="background:${el.soft};color:${el.color}">${d.name.slice(0, 1)}</span>
                   <div class="row-info">
                     <strong>${d.name} <span class="badge" style="background:var(--vermilion-soft);color:var(--vermilion)">好感 ${d.affinity}</span></strong>
                     <p>${d.title} · “${d.quote}”</p>
@@ -598,14 +638,24 @@ function renderPlayPanel() {
 function renderDuelPanel() {
   const pb = appState.duelPlayback;
   if (!pb) return;
-  const shown = pb.duel.rounds.slice(0, pb.index).slice(-6).reverse();
+  const st = service.getStateSnapshot();
+  const shown = pb.duel.rounds.slice(0, pb.index).slice(-5).reverse();
+  const skillsHtml = (st.loadout.actives || []).map((sid) => {
+    const sk = ACTIVE_SKILLS.find((x) => x.id === sid);
+    if (!sk) return '';
+    const el = ELEMENTS[sk.element];
+    return `<div class="skill-pill" style="background:${el.soft};color:${el.color}">${sk.name}</div>`;
+  }).join('');
+
   ui.playPanel.innerHTML = `
-    <div class="card">
-      <div class="card-title">
-        <span>${pb.attacker.name} VS ${pb.defender.name}</span>
+    <div class="drawer-ornament"><span></span><i>五 行 斗 法 战 报</i><span></span></div>
+    <div class="scroll-card">
+      <div class="card-head">
+        <span class="card-title">${pb.attacker.name} VS ${pb.defender.name}</span>
         <span class="card-sub">第 ${Math.min(pb.duel.turns, shown[0]?.turn || 1)} 回合</span>
       </div>
-      <div class="log-list">
+      <div class="skill-medallions">${skillsHtml}</div>
+      <div class="book-log">
         ${shown.length ? shown.map((r) => `<div>${r.text}</div>`).join('') : '<div>双方拱手定势，剑气初起……</div>'}
       </div>
     </div>
@@ -686,11 +736,10 @@ function stepDuelPlayback(dt) {
   pb.index += 1;
   pb.timer = 0.62;
 
-  const w = renderer.width || 360;
-  const h = renderer.height || 240;
-  const ax = w * 0.27;
-  const dx = w * 0.73;
-  const cy = h * 0.6;
+  const m = renderer.getStageMetrics();
+  const ax = m.w * 0.25;
+  const dx = m.w * 0.75;
+  const cy = m.baseY - 56 * m.heroScale;
   const dv = renderer.duelVisual;
   if (dv) {
     dv.attackerHp = r.attackerHp;
@@ -698,15 +747,15 @@ function stepDuelPlayback(dt) {
     dv.attackerShield = r.attackerShield || 0;
     dv.defenderShield = r.defenderShield || 0;
     if (r.actor === 'attacker') {
-      dv.attackerLunge = 26;
+      dv.attackerLunge = 28;
       if (!r.isDodged && r.damage > 0) dv.defenderHurt = 1;
       renderer.spawnAttackVfx(r.vfxType, ax + 24, cy, dx - 18, cy, r.isCrit);
-      renderer.spawnPopup(dx, cy - 42, r.isDodged ? '闪避' : `-${r.damage}${r.isCrit ? '!' : ''}`, r.isCrit ? '#B83B2A' : '#232927', r.isCrit);
+      renderer.spawnPopup(dx, cy - 52, r.isDodged ? '闪避' : `-${r.damage}${r.isCrit ? '!' : ''}`, r.isCrit ? '#B63827' : '#222927', r.isCrit);
     } else {
-      dv.defenderLunge = 26;
+      dv.defenderLunge = 28;
       if (!r.isDodged && r.damage > 0) dv.attackerHurt = 1;
       renderer.spawnAttackVfx(r.vfxType, dx - 24, cy, ax + 18, cy, r.isCrit);
-      renderer.spawnPopup(ax, cy - 42, r.isDodged ? '闪避' : `-${r.damage}${r.isCrit ? '!' : ''}`, '#B83B2A', r.isCrit);
+      renderer.spawnPopup(ax, cy - 52, r.isDodged ? '闪避' : `-${r.damage}${r.isCrit ? '!' : ''}`, '#B63827', r.isCrit);
     }
     audio.playWeaponAttack(r.vfxType);
   }
@@ -715,10 +764,10 @@ function stepDuelPlayback(dt) {
 
 function triggerSwordDemoVfx() {
   const sword = service.getEquippedWeaponMeta();
-  const w = renderer.width || 360;
-  const h = renderer.height || 240;
-  renderer.spawnAttackVfx(sword.vfxType, w * 0.42, h * 0.56, w * 0.76, h * 0.52, true);
-  renderer.spawnPopup(w * 0.68, h * 0.36, `${sword.name}·${sword.vfxName}`, '#B83B2A', false);
+  const m = renderer.getStageMetrics();
+  const cy = m.baseY - 58 * m.heroScale;
+  renderer.spawnAttackVfx(sword.vfxType, m.cx - 8, cy, m.cx + 112, cy - 10, true);
+  renderer.spawnPopup(m.cx + 34, cy - 58, `${sword.name}·${sword.vfxName}`, '#B63827', false);
   audio.playWeaponAttack(sword.vfxType);
 }
 
@@ -802,6 +851,7 @@ async function handleAction(el) {
     const res = await service.upgradeArray();
     showToast(res.ok ? `聚灵阵升至 ${res.level} 重！` : res.reason);
     if (res.ok) audio.playForge();
+    syncSceneMode();
     updateTopbar();
     renderPlayPanel();
     return;
@@ -981,6 +1031,7 @@ async function handleAction(el) {
     const res = await service.equipItem(el.dataset.equip);
     if (res.ok) {
       showToast(`已穿戴【${res.item.name}】，外观已更新！`);
+      syncSceneMode();
       if (res.item.slot === 'sword') {
         triggerSwordDemoVfx();
       } else {
@@ -1013,6 +1064,7 @@ async function handleAction(el) {
     closeModal();
     showToast(res.ok ? `成功收服【${res.guardian.name}】为洞府护法！` : res.reason);
     if (res.ok) audio.playBreakthrough(true);
+    syncSceneMode();
     updateTopbar();
     renderPlayPanel();
     return;
@@ -1020,6 +1072,7 @@ async function handleAction(el) {
   if (el.dataset.releaseGuardian) {
     const res = await service.releaseGuardian(el.dataset.releaseGuardian);
     showToast(res.ok ? '已释放该护法' : res.reason);
+    syncSceneMode();
     updateTopbar();
     renderPlayPanel();
     return;
@@ -1036,6 +1089,7 @@ async function handleAction(el) {
     const res = await service.startDualCultivation(el.dataset.dual);
     showToast(res.ok ? `已与【${res.dual.daoistName}】开启双修！` : res.reason);
     if (res.ok) audio.playBreakthrough(true);
+    syncSceneMode();
     updateTopbar();
     renderPlayPanel();
     return;
@@ -1081,10 +1135,10 @@ document.getElementById('app').addEventListener('click', (ev) => {
   }
 });
 
-canvas.addEventListener('click', async () => {
+ui.scenicWindow.addEventListener('click', async (ev) => {
+  if (ev.target.closest('button')) return;
   audio.unlock();
-  if (appState.phase !== 'playing') return;
-  if (appState.duelPlayback) return;
+  if (appState.phase !== 'playing' || appState.duelPlayback) return;
   if (appState.tab === 'craft' && appState.craftSub === 'forge') {
     triggerSwordDemoVfx();
     return;
